@@ -1,0 +1,51 @@
+{
+  "tools": [
+    {
+      "type": "function",
+      "function": {
+        "name": "record_promise",
+        "description": "Record the date by which the parent promises to pay.",
+        "parameters": {
+          "type": "object",
+          "properties": {"promised_date": {"type": "string", "description": "ISO date YYYY-MM-DD"}},
+          "required": ["promised_date"]
+        }
+      }
+    },
+    {
+      "type": "function",
+      "function": {
+        "name": "log_dispute",
+        "description": "Log that the parent says the fee is already paid.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "method": {"type": "string", "enum": ["upi", "cash", "cheque", "bank_transfer", "unknown"]},
+            "note": {"type": "string"}
+          },
+          "required": ["method"]
+        }
+      }
+    },
+    {
+      "type": "function",
+      "function": {
+        "name": "schedule_callback",
+        "description": "Schedule a callback at a time that suits the parent.",
+        "parameters": {
+          "type": "object",
+          "properties": {"when": {"type": "string", "description": "Natural-language or ISO time"}, "reason": {"type": "string"}},
+          "required": ["when"]
+        }
+      }
+    },
+    {
+      "type": "function",
+      "function": {
+        "name": "end_call",
+        "description": "Hang up. Call only after saying goodbye.",
+        "parameters": {"type": "object", "properties": {"reason": {"type": "string"}}}
+      }
+    }
+  ]
+}

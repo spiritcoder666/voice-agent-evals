@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "voice-agent-evals scenarios file",
+  "type": "object",
+  "required": ["scenarios"],
+  "properties": {
+    "scenarios": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "persona", "goal", "success_criteria"],
+        "properties": {
+          "id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$"},
+          "title": {"type": "string"},
+          "direction": {"enum": ["outbound", "inbound"], "default": "outbound"},
+          "language": {"type": "string", "description": "Caller's language/register, e.g. 'te', 'Hinglish (romanized)'"},
+          "persona": {"type": "string", "description": "Persona card: who the caller is and how they behave"},
+          "goal": {"type": "string"},
+          "hidden_facts": {"type": "object"},
+          "context": {"type": "object", "description": "Values the real system injects into the agent prompt; fills {{key}} placeholders"},
+          "success_criteria": {"type": "array", "items": {"type": "string"}, "minItems": 1},
+          "critical": {"type": "array", "items": {"type": "string"}, "description": "Subset of success_criteria that fail the scenario outright"},
+          "max_turns": {"type": "integer", "minimum": 2, "default": 20},
+          "tools": {
+            "type": "object",
+            "description": "Mock responses per tool name. Value: {mock_response: object|list, definition?: OpenAI function def}",
+            "additionalProperties": {"type": "object"}
+          }
+        }
+      }
+    }
+  }
+}

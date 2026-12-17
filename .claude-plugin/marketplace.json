@@ -1,0 +1,11 @@
+{
+  "name": "voice-agent-evals",
+  "owner": {"name": "spiritcoder666"},
+  "plugins": [
+    {
+      "name": "voice-agent-evals",
+      "source": "./",
+      "description": "Simulate realistic callers against a voice agent prompt, catch voice-specific failures and get a scored report."
+    }
+  ]
+}

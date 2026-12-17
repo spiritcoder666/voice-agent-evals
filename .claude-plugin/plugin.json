@@ -1,0 +1,10 @@
+{
+  "name": "voice-agent-evals",
+  "description": "Simulate realistic callers against a voice agent prompt, catch voice-specific failures and get a scored report.",
+  "version": "0.1.0",
+  "author": {"name": "spiritcoder666"},
+  "homepage": "https://github.com/spiritcoder666/voice-agent-evals",
+  "repository": "https://github.com/spiritcoder666/voice-agent-evals",
+  "license": "MIT",
+  "keywords": ["voice-agent", "evals", "pipecat", "telephony", "testing", "indic"]
+}
