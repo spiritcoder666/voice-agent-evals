@@ -1,6 +1,15 @@
 # Simulation protocol (in-harness mode)
 
-You play two roles that must not leak into each other. Run one scenario at a time.
+Two roles that must not leak into each other. Run one scenario at a time.
+
+**Best (separated):** if your harness can start subagents, start one subagent as the
+AGENT UNDER TEST (give it only the rendered prompt, tool definitions and mock results)
+and one as the CALLER (give it only the persona card). You relay each turn between them
+and write the transcript. Neither sees the other's instructions, and neither sees the
+success criteria. Record `"mode": "in-harness-separated"`.
+
+**Fallback (single context):** play both roles yourself under the honesty rule below and
+record `"mode": "in-harness"`. The report notes which mode was used.
 
 ## Setup per scenario
 

@@ -107,7 +107,11 @@ def transcript_text(events):
 
 
 def render_prompt(prompt, context):
-    """Fill {{key}} placeholders and append a call-context block."""
+    """Fill {{key}} and Python-format {key} placeholders and append a call-context block.
+
+    Single-brace {key} is only replaced when key is in context, so JSON examples and
+    other braces in the prompt are left alone.
+    """
     context = context or {}
 
     def sub(m):
@@ -115,6 +119,7 @@ def render_prompt(prompt, context):
         return str(context[key]) if key in context else m.group(0)
 
     filled = re.sub(r"\{\{\s*([\w.]+)\s*\}\}", sub, prompt)
+    filled = re.sub(r"(?<!\{)\{([A-Za-z_]\w*)\}(?!\})", sub, filled)
     if context:
         block = "\n".join(f"- {k}: {v}" for k, v in context.items())
         filled += f"\n\nCall context:\n{block}\n"
@@ -182,3 +187,48 @@ def extract_json(text):
         if start != -1 and end > start:
             return json.loads(text[start:end + 1])
         raise
+
+
+# ---------------------------------------------------------------- findings / modules
+SEVERITIES = ["critical", "high", "medium", "low", "info"]
+SEVERITY_PENALTY = {"critical": 40, "high": 20, "medium": 8, "low": 3, "info": 0}
+MODULES = ["intent", "prompt", "conversation", "tools", "pipeline", "live", "vad",
+           "telephony", "recordings", "safety", "latency"]
+
+
+def finding(module, fid, title, severity, *, evidence=None, impact="", fix="",
+            confidence="high", origin="static"):
+    """One finding. evidence: list of {source, location, quote}."""
+    assert severity in SEVERITIES, severity
+    return {"id": f"{module}.{fid}", "module": module, "title": title, "severity": severity,
+            "confidence": confidence, "origin": origin, "evidence": evidence or [],
+            "impact": impact, "fix": fix}
+
+
+def ev(source, location="", quote=""):
+    return {"source": str(source), "location": str(location), "quote": str(quote)[:300]}
+
+
+def module_result(module, findings, *, status="evaluated", summary="", metrics=None,
+                  inputs=None, origin="static"):
+    return {"module": module, "status": status, "origin": origin, "summary": summary,
+            "findings": findings, "metrics": metrics or {}, "inputs": inputs or []}
+
+
+def score_findings(findings):
+    return max(0, 100 - sum(SEVERITY_PENALTY[f["severity"]] for f in findings))
+
+
+def write_module(out_dir, result, suffix="static"):
+    out = Path(out_dir) / "modules"
+    out.mkdir(parents=True, exist_ok=True)
+    path = out / f"{result['module']}.{suffix}.json"
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(result, f, ensure_ascii=False, indent=2)
+    return path
+
+
+def estimate_tokens(text):
+    """Rough token estimate: Latin ~4 chars/token, Indic scripts ~2 chars/token."""
+    indic = sum(1 for ch in text if 0x0900 <= ord(ch) <= 0x0DFF)
+    return round((len(text) - indic) / 4 + indic / 2)

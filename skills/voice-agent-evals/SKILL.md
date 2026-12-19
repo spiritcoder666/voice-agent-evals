@@ -1,129 +1,139 @@
 ---
 name: voice-agent-evals
-description: Test and score a phone/voice AI agent before it talks to real callers. Generates realistic caller personas (including Indian-language, code-mixed, noisy, elderly, angry and adversarial callers), runs simulated calls against the agent's system prompt, checks voice-specific failures (long turns, markdown, unspoken digits, wrong language, missed end-call, bad tool calls) and writes a scored report. Use when the user wants to test, evaluate, QA, red-team, regression-test or benchmark a voice agent prompt (Pipecat, LiveKit, Vapi, Retell, Gemini Live, OpenAI Realtime or similar), or compare two prompt versions.
+description: Full evaluation of a phone/voice AI agent, end to end or one part at a time — prompt intent, simulated conversations, tools and post-call schema, cascaded STT-LLM-TTS pipelines, live speech-to-speech models (Gemini Live, OpenAI Realtime), VAD and turn-taking, telephony (Plivo, Twilio, Exotel), real call recordings, safety and latency — ending in one evidence-backed report with a launch verdict. Use when the user wants to evaluate, audit, test, QA, red-team or benchmark a voice agent or any part of it, compare two versions, or check a Pipecat/LiveKit/Vapi bot before launch. Needs no API key.
 license: MIT
-compatibility: Works in any agent that reads SKILL.md. Scripts need Python 3.9+ and no third-party packages; API mode needs an OpenAI-compatible endpoint (OpenAI, Gemini, Groq, OpenRouter, local vLLM/Ollama).
+compatibility: Any agent that reads SKILL.md (Claude Code, Codex, Cursor, Gemini CLI, OpenCode, Copilot and others). Scripts need Python 3.9+ and no packages. Optional API mode for large simulation runs uses any OpenAI-compatible endpoint.
 metadata:
   author: spiritcoder666
-  version: "0.1.0"
+  version: "1.0.0"
 ---
 
 # Voice Agent Evals
 
-Find out how a voice agent breaks **before** a real caller does. The agent under test is
-defined by its system prompt (plus any tool definitions). You simulate callers against it
-in text, then score the transcripts on what matters for speech: short turns, one question
-at a time, the right language, numbers the TTS can read, correct tool calls and a clean
-hang-up.
+You are the evaluator. The user hands you a voice agent — a prompt, a codebase, recordings,
+or all of them — and gets back a report they can trust: a launch verdict, a scorecard per
+part of the system, and the fixes that matter, each tied to evidence (a line of code, a
+transcript turn, a timestamp in a recording).
 
-Text simulation does not test ASR, VAD, latency or barge-in timing. It does catch most
-prompt-level failures cheaply. Say this to the user once; don't oversell the results.
+Scripts do the deterministic work (code scanning, config rules, prompt/tool cross-checks,
+audio measurement, report building). You do the judgement (intent, conversations, safety,
+and reviewing every script finding). No API key is needed: you, the coding agent, are the
+model doing the judging.
 
-## Pick a mode
+`<skill>` below means the folder this SKILL.md is in. All output goes to `evals/` in the
+user's project (or a folder they name).
 
-- **In-harness mode (default, no keys).** You play the caller and the judge yourself,
-  following `references/simulation-protocol.md`. Best for 5–15 scenarios while iterating
-  on a prompt.
-- **API mode.** `scripts/simulate.py` runs caller-vs-agent over any OpenAI-compatible
-  API, in parallel, with mocked tools. Best for 20+ scenarios, model comparisons and CI.
-  Use it when the user has an API key set or asks for scale or repeatability.
+## Choose the mode
 
-If unsure, start in-harness and offer API mode for the regression suite.
+| User says | Mode |
+|---|---|
+| "evaluate / audit my voice agent", "is it ready to launch", "full report" | **Full audit**: every applicable module |
+| names one part: "check my VAD settings", "test the prompt", "analyse these recordings", "telephony review" | **Single module**: intent (short) + that module |
+| "quick check", "static only", CI | **Quick**: `audit.py` + `build_report.py`, no simulations |
+| "compare v3 and v4" / "did my fix work" | Same mode as before, then `build_report.py --baseline old/report.json` |
+
+Modules: `intent`, `prompt`, `conversation`, `tools`, `pipeline` (cascaded STT-LLM-TTS),
+`live` (speech-to-speech), `vad`, `telephony`, `recordings`, `safety`, `latency`.
+Each has a playbook in `references/modules/<module>.md`. Read only the ones you run.
 
 ## Workflow
 
-`<skill>` below means the folder this SKILL.md is in.
+### 0. Gather inputs (don't block on missing ones)
 
-Keep all outputs in an `evals/` folder next to the prompt (or where the user says).
+Look in the repo first, then ask once for what's missing and useful:
+- system prompt(s) and any SOP/script the business gave
+- tool definitions and the end-call handler; post-call analysis schema
+- the bot code / config (Pipecat, LiveKit Agents, Vapi/Retell JSON, …)
+- call recordings, ideally dual-channel WAV; call transcripts/logs
+- who the callers are, languages, and the call volume
 
-### 1. Collect the agent
+Never ask for or read API keys or `.env` files. Never place a real phone call.
+Missing inputs just mean those modules are reported as "not evaluated".
 
-Find the system prompt, tool/function definitions, the call direction (inbound or
-outbound), the languages it must speak, and the opening line. Ask only for what you can't
-find in the repo. Save copies to `evals/agent_prompt.md` and `evals/tools.json` if they are
-scattered.
+### 1. Intent — always first
 
-### 2. Lint the prompt (static, 10 seconds)
+Read `references/modules/intent.md`. Write `evals/agent_profile.md` (purpose, business
+outputs, callers, call flow, hard rules, risk class, runtime variables) and
+`evals/modules/intent.json`. Every later judgement is made against this profile. Show the
+user the one-paragraph purpose + risk class; continue unless they correct it.
 
-```bash
-python3 <skill>/scripts/lint_prompt.py evals/agent_prompt.md
-```
-
-It flags things that reliably cause bad calls: no turn-length rule, no
-number/currency verbalization rule, no end-call rule, no language-switch rule, markdown in
-the prompt leaking into speech, no handling for silence or "talk to a human". Show the
-findings; fix only if the user agrees.
-
-### 3. Design scenarios
-
-Read `references/scenario-design.md` and `references/personas.md`. Map the prompt's call
-flow (happy path, every branch, every tool, every guardrail), then write scenarios that
-cover each branch with at least one hard persona. Default suite: 12 scenarios —
-roughly 3 happy-path, 6 branch/edge, 3 adversarial. Write them to
-`evals/scenarios.json` (schema: `scripts/schemas/scenario.schema.json`, example:
-`assets/example-scenarios.json`; a matching example agent is in
-`assets/example-agent-prompt.md` and `assets/example-tools.json`). Every scenario needs concrete `success_criteria` the
-judge can check from the transcript alone.
-
-Show the user the scenario list (one line each) before running a large suite.
-
-### 4. Run the calls
-
-**In-harness:** follow `references/simulation-protocol.md` exactly. Keep the two roles
-separate: when speaking as the agent use only the agent prompt and tool mocks; when
-speaking as the caller use only the persona card. Write each call as JSONL to
-`evals/transcripts/<scenario_id>.jsonl` in the format the protocol gives, so the scripts
-below can score it.
-
-**API mode:**
+### 2. Deterministic audit
 
 ```bash
-export EVAL_API_BASE=https://generativelanguage.googleapis.com/v1beta/openai   # or any OpenAI-compatible base
-export EVAL_API_KEY=...            # never write the key into files
-python3 <skill>/scripts/simulate.py --prompt evals/agent_prompt.md --tools evals/tools.json \
-  --scenarios evals/scenarios.json --out evals/transcripts \
-  --agent-model gemini-2.5-flash --caller-model gemini-2.5-flash --runs 3 --asr-noise 0.05
+python3 <skill>/scripts/audit.py --project . --prompt path/to/prompt.md \
+  --tools tools.json --post-call post_call_schema.json \
+  --recordings recordings/ --out evals
 ```
 
-`--runs 3` repeats each scenario so flaky behaviour shows up. Use the model the agent
-actually runs on for `--agent-model` when it has a text endpoint.
+Pass only what exists. It scans the code (AST, no execution), runs config rules for
+VAD/telephony/live/pipeline/latency, lints the prompt, cross-checks prompt ↔ tools ↔
+post-call schema, and measures recordings. Results land in `evals/modules/*.static.json`
+and `*.measured.json`, plus `evals/audit_plan.md`.
 
-### 5. Score
+### 3. Module evaluation — swarm or one by one
 
-Deterministic checks (always):
+For each applicable module, the evaluator reads its playbook, reviews the script findings
+for that module (keep, re-grade or dismiss with a reason), adds its own findings with
+evidence, and writes `evals/modules/<module>.json` in the format in
+`references/finding-format.md`.
+
+**Swarm (preferred when your harness can start subagents** — e.g. the Agent/Task tool in
+Claude Code, or the subagent feature in Codex, OpenCode and others): start one subagent per
+module, in parallel, each given: its playbook path, `evals/agent_profile.md`, the input file
+paths, the matching `*.static.json`, and its output path. Tell each to read
+`references/finding-format.md` and to return only a 3-line summary. Run `conversation`
+with separated roles (see `references/simulation-protocol.md`): an agent-under-test
+subagent that sees only the prompt, a caller subagent that sees only the persona, and a
+fresh judge that didn't write the transcripts.
+
+**One by one (no subagents, or the user asked for a single module):** do the same
+modules yourself in this order: prompt → tools → conversation → vad → live/pipeline →
+telephony → recordings → latency → safety. Keep each module's notes short; the files
+carry the detail.
+
+Skip modules that don't apply (no telephony code and no recordings → `telephony`
+`not_applicable`) and say why in the module summary.
+
+### 4. Build the report
 
 ```bash
-python3 <skill>/scripts/check_transcripts.py evals/transcripts --languages te,en \
-  --max-words 35 --out evals/checks.json
+python3 <skill>/scripts/build_report.py --evals evals --title "<agent name, version>"
 ```
 
-Rubric judging: in-harness, read `references/rubric.md` and score each transcript
-yourself into `evals/judgements.json` (format in the rubric). In API mode:
+It merges every module, picks the verdict (any critical → NOT READY; any high → FIX
+BEFORE LAUNCH; else READY FOR PILOT), ranks fixes, and writes `evals/REPORT.md` and
+`evals/report.json` with a coverage section stating what was not evaluated.
 
-```bash
-python3 <skill>/scripts/judge.py --scenarios evals/scenarios.json \
-  --transcripts evals/transcripts --model gemini-2.5-pro --out evals/judgements.json
-```
+### 5. Tell the user
 
-Judge with a stronger model than the agent where possible.
+Verdict and why, the top 3 fixes with their evidence, and what wasn't covered. Offer to
+apply fixes and re-run just the affected modules, then rebuild with
+`--baseline evals/report.json` (copy it first) to show before/after.
 
-### 6. Report
+## Trust rules
 
-```bash
-python3 <skill>/scripts/report.py --checks evals/checks.json \
-  --judgements evals/judgements.json --out evals/report.md
-```
+- **No evidence, no finding.** Every finding cites a file:line, transcript turn or recording timestamp.
+- **Judge against the agent's own intent**, not generic taste. A rule the business chose is not a bug.
+- **Review script findings; don't forward them blindly.** Dismiss false positives with a reason.
+- **Label confidence.** Inferences from code are `medium`/`low` until seen in a call or recording.
+- **State coverage honestly.** Simulated calls don't test ASR, audio or real latency; say so.
+- **Don't fix during evaluation.** One run evaluates one version.
+- **Don't state external rules (telecom regulation, provider limits) from memory as fact** — cite a current source or mark as "verify".
 
-Then tell the user, in this order: pass rate, the top 3 failure patterns with one quoted
-agent turn each, and the smallest prompt change that would fix each. Offer to apply the
-fixes and re-run only the failed scenarios. To compare two prompt versions, run the same
-scenarios against both and pass both result sets with `--baseline`.
+## Scripts
 
-## Rules
+| Script | Does |
+|---|---|
+| `audit.py` | runs every deterministic check below in one go |
+| `scan_project.py` | extracts frameworks, VAD/turn/transport/serializer settings, services, models, tools, handlers, prompts from code (AST; skips secrets) |
+| `check_config.py` | rules for vad, telephony, live, pipeline, latency |
+| `check_tools.py` | prompt ↔ tool schema ↔ post-call schema consistency |
+| `lint_prompt.py` | keyword lint for phone-agent prompt rules |
+| `analyze_audio.py` | latency, barge-in, talk-over, cut-ins, dead air, levels from WAV (PCM/μ-law/A-law) |
+| `check_transcripts.py` | per-turn checks on simulated or real transcripts |
+| `simulate.py`, `judge.py` | optional API mode for large/repeated simulation runs (any OpenAI-compatible key) |
+| `report.py` | conversation-only report (older flow) |
+| `build_report.py` | final merged report and verdict |
 
-- Never call a real phone number or a production telephony endpoint from this skill.
-- Never put real customer names, numbers or recordings into scenarios; invent them.
-- Don't "fix" the agent mid-run. A run tests one prompt version.
-- A scenario fails on any **critical** rubric item, regardless of the overall score.
-- Report flaky scenarios (pass on some runs, fail on others) separately: they are usually
-  ambiguous prompt instructions.
+Conversation references: `references/scenario-design.md`, `personas.md`,
+`simulation-protocol.md`, `rubric.md`. Example agent: `assets/`.

@@ -62,6 +62,9 @@ found in production.
 - `success_criteria` must be checkable from the transcript alone. "Agent is helpful" is
   not; "Agent offers a callback time before ending" is.
 - `critical` is a subset of `success_criteria` that fails the scenario outright.
+- `severity_if_failed` (optional, default `"high"`) sets the report severity when the
+  scenario fails. Use `"critical"` for safety paths (emergencies, privacy, wrong person,
+  medical/financial advice) so one failure blocks launch.
 - `tools` gives mock responses for tools the agent may call. Tool *definitions* come from
   `tools.json` (OpenAI function format). A mock can be a list to return different results
   on successive calls.

@@ -1,0 +1,2 @@
+pipecat-ai[silero,google]==0.0.90
+plivo==4.55.0

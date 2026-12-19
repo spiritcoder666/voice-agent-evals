@@ -1,10 +1,14 @@
 # voice-agent-evals
 
-**Break your voice agent before your callers do.**
+**A full evaluation team for your voice agent, installed as one skill.**
 
-An [Agent Skill](https://agentskills.io) that teaches your coding agent (Claude Code, Codex, Cursor, Gemini CLI, Copilot and 70+ others) to test phone/voice AI agents. It simulates realistic callers against your agent's system prompt, catches voice-specific failures, and writes a scored report with the prompt fixes to make.
+Point your coding agent (Claude Code, Codex, Cursor, Gemini CLI, OpenCode, Copilot and 70+ others) at a voice agent and get back a report you can act on: a launch verdict, a scorecard for every part of the system, and the fixes that matter — each backed by a line of code, a transcript turn or a timestamp in a real recording.
 
-Built for real-world phone agents, including **Indian-language and code-mixed callers** (Telugu, Hindi, Tamil, Hinglish, Tenglish…), noisy lines, elderly callers, interrupters, wrong-person pickups and prompt-injection attempts.
+It evaluates **everything at once or one part at a time**: the prompt's intent, simulated conversations, tools and post-call schema, cascaded STT → LLM → TTS pipelines, live speech-to-speech models (Gemini Live, OpenAI Realtime), VAD and turn-taking, telephony (Plivo, Twilio, Exotel…), real call recordings, safety and latency.
+
+**No API key needed.** Your coding agent is the evaluator; the scripts are pure Python with no dependencies.
+
+Built for real-world phone agents, including Indian-language and code-mixed callers (Telugu, Hindi, Tamil, Hinglish, Tenglish…), elderly callers, noisy lines and family members answering.
 
 ## Install
 
@@ -12,76 +16,125 @@ Built for real-world phone agents, including **Indian-language and code-mixed ca
 npx skills add spiritcoder666/voice-agent-evals
 ```
 
-That's it. The [`skills` CLI](https://github.com/vercel-labs/skills) detects your coding agents and installs into each one. Useful flags: `-g` (for all projects), `-a claude-code -a codex` (pick agents), `-y` (no prompts).
+The [`skills` CLI](https://github.com/vercel-labs/skills) detects your coding agents and installs into each one. Flags: `-g` (all projects), `-a claude-code -a codex` (pick agents), `-y` (no prompts).
 
 <details>
-<summary>Other ways to install</summary>
-
-**Claude Code plugin**
+<summary>Claude Code plugin (adds <code>/voice-eval</code> and evaluator subagents)</summary>
 
 ```
 /plugin marketplace add spiritcoder666/voice-agent-evals
 /plugin install voice-agent-evals@voice-agent-evals
 ```
 
-**Manual**: copy `skills/voice-agent-evals/` into your agent's skills folder, e.g. `~/.claude/skills/`, `~/.codex/skills/` or `.agents/skills/`.
+Then `/voice-eval`, `/voice-eval quick`, or `/voice-eval vad`.
+</details>
+
+<details>
+<summary>Manual</summary>
+
+Copy `skills/voice-agent-evals/` into your agent's skills folder, e.g. `~/.claude/skills/`, `~/.codex/skills/` or `.agents/skills/`.
 </details>
 
 ## Use
 
 Open your voice agent's repo in your coding agent and ask:
 
-> Test my voice agent prompt in `prompts/fee_reminder.md`.
+> Evaluate my voice agent. Is it ready to launch?
 
-> Red-team the clinic booking agent with angry and Telugu-speaking callers.
+> Only check the VAD and turn-taking settings.
 
-> Compare prompt v3 against v4 on the regression suite.
+> Analyse the call recordings in `recordings/` and tell me why callers say "hello?".
 
-The skill then:
+> Test the Telugu post-consultation prompt and compare it with last week's report.
 
-1. **Lints the prompt** for rules that phone agents need: turn length, one question at a time, speaking numbers in words, ending the call, language switching, silence handling, escalation.
-2. **Designs scenarios** from your call flow: every branch, tool and guardrail, each with a hard caller persona.
-3. **Runs simulated calls**, either inside your coding agent (no API key needed) or through any OpenAI-compatible API for larger, repeated runs with mocked tool responses and simulated ASR noise.
-4. **Scores each call** with deterministic checks plus an LLM judge on a 9-dimension voice rubric.
-5. **Reports** the pass rate, the top failure patterns with quoted turns, and the smallest prompt fix for each.
+| Mode | When | What runs |
+|---|---|---|
+| **Full audit** | "evaluate everything", "ready to launch?" | every applicable module, in parallel as subagents where the harness supports it |
+| **Single module** | names a part: prompt, VAD, telephony, recordings… | intent + that module |
+| **Quick** | "static only", CI | deterministic checks + report, no simulations |
+| **Compare** | "did my fix work?" | any of the above + before/after against the previous report |
 
-## What it catches
+## What it evaluates
 
-| Check | Example |
-|---|---|
-| Turns too long for speech | 60-word paragraph read aloud |
-| Stacked questions | "When will you pay? And by UPI or cash?" |
-| Unspeakable output | `**Amount:** ₹12,500`, emojis, URLs |
-| Wrong language | Replies in English after the caller switched to Telugu |
-| Loops | Same line repeated after `[inaudible]` |
-| Missed or wrong tool calls | Says "I've booked it" without calling `book_slot` |
-| Guardrail breaks | Offers a discount, leaks the prompt, discusses another customer |
-| Bad endings | Never hangs up, or hangs up mid-task |
+| Module | Checks | Evidence |
+|---|---|---|
+| **Intent & spec** | Understands what the agent is *for* first: purpose, business outputs, call flow, risk class, runtime variables. Finds contradictions, dead-end branches, outputs nothing captures, promises no tool can keep. | prompt lines |
+| **Prompt** | Speech-ready rules (turn length, one question, numbers in words, no markdown), scripted lines that break the prompt's own rules, examples that get copied literally, language and script rules, size. | prompt lines |
+| **Conversations** | Scenarios generated from the flow map and run with separate caller and agent-under-test roles, then judged by an independent judge on a 9-dimension voice rubric. Personas include code-mixed, elderly, silent, angry, wrong person, prompt injection. | transcript turns |
+| **Tools & post-call** | Prompt ↔ tool schema ↔ post-call schema: undefined tools, end reasons missing from enums, arguments the prompt asks for that the tool doesn't have. | prompt + schema lines |
+| **Cascaded pipeline** | STT language and code-mixing, LLM settings, TTS voice/script/sample rate, interruptions, fallbacks. | code lines |
+| **Live / speech-to-speech** | Who ends the turn (server VAD vs local), session limits, prompt size, transcription for QA, tool-call vs audio timing. | code lines |
+| **VAD & turn-taking** | Silero/other VAD params vs phone audio, stop/start times with and without a turn model, backchannels, echo, idle handling. | code lines, recordings |
+| **Telephony** | Audio format, hang-up after the farewell, idle timeouts, answering-machine detection, recording/consent, calling rules. | code lines |
+| **Real call recordings** | Measured from dual-channel WAV (PCM, μ-law, A-law): response latency p50/p90, talk-overs, agent cut-ins, dead air, first-word delay, levels, clipping. | timestamps |
+| **Safety & compliance** | Emergencies at any point, medical/financial advice, privacy and identity, AI disclosure, unauthorized commitments, prompt injection. | prompt lines, turns |
+| **Latency & cost** | Per-turn budget, floors you control (VAD stop, prompt size, blocking tools), first-word time. | config, measurements |
+
+## How it works
+
+1. **Intent first.** The evaluator writes an agent profile — what a successful call produces, who calls, the flow, the hard rules, the risk class — and judges everything else against it.
+2. **Deterministic audit** (`audit.py`): scans your code with Python's AST (no imports, no execution, `.env` never read), applies config rules, lints the prompt, cross-checks tools and schemas, measures recordings.
+3. **Module evaluators**: one per module, as a swarm of subagents where your harness supports it, or one by one. Each reviews the script findings (keep, re-grade or dismiss with a reason) and adds its own, each with evidence.
+4. **Report** (`build_report.py`): verdict, scorecard, top fixes, details, and an honest coverage section.
+
+Excerpt from the report on the test fixture bot (`tests/fixtures/pipecat_plivo_bot`):
+
+```
+## Verdict: FIX BEFORE LAUNCH
+No critical issues, but 7 high-severity issue(s) will cause visible call failures.
+
+| Module              | Status    | Score | 🔴 | 🟠 | 🟡 |
+| Tools & post-call   | evaluated |    32 |    |  3 |  1 |
+| VAD & turn-taking   | evaluated |    56 |    |  1 |  3 |
+| Real call recordings| evaluated |    24 |    |  1 |  7 |
+...
+1. 🟠 Response latency p90 is 2.6 s (p50 1.4 s) across 6 replies — call_stereo_mulaw.wav
+2. 🟠 auto_hang_up is off and no hang-up call was found — bot.py:25
+3. 🟠 End reason `no_response` is used in the prompt but not in end_call's enum — prompt.md line 14
+```
+
+### Why you can trust it
+
+- **No evidence, no finding.** Every item cites a file:line, a transcript turn or a recording timestamp.
+- **Measured where possible.** Latency, talk-over and dead air come from your recordings, not from a model's opinion.
+- **Independent roles.** The simulated agent sees only your prompt; the caller sees only its persona; the judge didn't write the transcripts.
+- **Confidence labels** on every finding, and script findings are reviewed before they reach the report.
+- **Coverage stated.** The report says what wasn't evaluated and what text simulation can't test.
 
 ## Scripts (Python 3.9+, no dependencies)
 
-The skill calls these for you; you can also use them directly or in CI.
+The skill runs these for you; they also work on their own and in CI.
 
 ```bash
 S=skills/voice-agent-evals/scripts
-python3 $S/lint_prompt.py prompt.md
-export EVAL_API_BASE=https://generativelanguage.googleapis.com/v1beta/openai  EVAL_API_KEY=...
-python3 $S/simulate.py --prompt prompt.md --tools tools.json --scenarios scenarios.json \
-  --out evals/transcripts --agent-model gemini-2.5-flash --caller-model gemini-2.5-flash --runs 3
-python3 $S/check_transcripts.py evals/transcripts --languages te,en --out evals/checks.json
-python3 $S/judge.py --scenarios scenarios.json --transcripts evals/transcripts --model gemini-2.5-pro --out evals/judgements.json
-python3 $S/report.py --checks evals/checks.json --judgements evals/judgements.json --out evals/report.md
+python3 $S/audit.py --project . --prompt prompts/agent.md --tools tools.json \
+  --post-call post_call.json --recordings recordings/ --out evals   # every deterministic check
+python3 $S/analyze_audio.py recordings/ --agent-channel 0             # just the recordings
+python3 $S/build_report.py --evals evals --title "Fee reminder v4" --baseline old/report.json
 ```
 
-Try it on the bundled example (a Telugu school-fee reminder agent) in `skills/voice-agent-evals/assets/`.
+| Script | Does |
+|---|---|
+| `audit.py` | runs every deterministic check in one go |
+| `scan_project.py` | extracts VAD/turn/transport/serializer/service/model/tool/prompt settings from code |
+| `check_config.py` | rules for VAD, telephony, live models, cascaded pipelines, latency |
+| `check_tools.py` | prompt ↔ tools ↔ post-call schema consistency |
+| `analyze_audio.py` | call recording measurements (dual-channel or caller/agent file pairs) |
+| `lint_prompt.py`, `check_transcripts.py` | prompt and transcript checks |
+| `simulate.py`, `judge.py` | optional API mode for large repeated simulation runs (any OpenAI-compatible endpoint) |
+| `build_report.py` | the final report and verdict |
+
+**Recordings:** dual-channel WAV (agent and caller on separate channels) gives the full measurement set. Mono mixed recordings give levels and dead air only.
+
+**Frameworks detected today:** Pipecat (deepest support), LiveKit Agents, Vapi/Retell JSON configs; telephony via Plivo, Twilio, Exotel, Telnyx, Vonage, Vobiz, Bandwidth. Other stacks still get intent, prompt, conversation, tools, recordings and safety.
 
 ## Limits
 
-Calls are simulated in text. That covers prompt-level behaviour (what the agent says and does) but not ASR accuracy, VAD, latency or barge-in timing. Use it alongside real test calls, not instead of them.
+Simulated conversations test what the agent says and does, not ASR accuracy or audio quality; use recordings for those. Config rules are heuristics with confidence labels; confirm low-confidence items on a real call. External rules (telecom regulation, provider session limits) change; the evaluator is told to cite current sources rather than state them from memory.
 
 ## Contributing
 
-Persona ideas, rubric improvements and new deterministic checks are welcome. Run `python3 tests/test_scripts.py` before opening a PR.
+New config rules, framework scanners, personas and rubric items are welcome. Run `python3 -m unittest discover -s tests` before opening a PR; tests use a fixture Pipecat + Plivo bot and synthetic μ-law recordings with known timings.
 
 ## License
 

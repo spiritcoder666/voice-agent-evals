@@ -30,7 +30,7 @@ CHECKS = [
     {
         "id": "speak_numbers",
         "severity": "high",
-        "pattern": r"(numbers?|amounts?|currency|rupees?|digits?|dates?|prices?)[^.\n]{0,80}(in words|spell|spoken|verbali[sz]|pronounc|say (them|it) as|read out)|(in words|spell out|verbali[sz]e)[^.\n]{0,80}(numbers?|amounts?|digits?|dates?)",
+        "pattern": r"(numbers?|amounts?|currency|rupees?|digits?|dates?|times?|prices?)[^.\n]{0,80}(in words|as words|english words|spell|spoken|the way people speak|verbali[sz]|pronounc|say (them|it) as|read out)|(in words|spell out|verbali[sz]e|never write digits)[^.\n]{0,80}(numbers?|amounts?|digits?|dates?)|never write digits",
         "message": "No rule for how to speak numbers, amounts and dates.",
         "fix": "Add: 'Say amounts, dates and phone numbers in words in the caller's language (\"twelve thousand five hundred rupees\", not \"Rs 12,500\"). Read phone numbers digit by digit.'",
     },

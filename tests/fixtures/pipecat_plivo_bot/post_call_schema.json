@@ -1,0 +1,1 @@
+{"type": "object", "properties": {"call_outcome": {"type": "string", "enum": ["completed_feedback", "wrong_number", "callback_requested"]}, "summary": {"type": "string"}}}
