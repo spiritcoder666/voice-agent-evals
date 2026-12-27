@@ -164,6 +164,13 @@ class TestImport(unittest.TestCase):
         self.assertFalse(it.is_twilio({"sentences": [{"audioChannelIndex": 1, "sentenceIndex": 0,
                                                     "startTimeSeconds": 0, "text": "Hi"}]}))
 
+    def test_twilio_one_participant_listed(self):
+        obj = json.loads(json.dumps(TWILIO))
+        obj["transcript"]["channel"]["participants"] = [{"channel_participant": 2, "role": "Agent"}]
+        _, events, _, _ = it.parse_obj(obj)
+        self.assertEqual([(e["role"], e["text"]) for e in events],
+                         [("agent", "Welcome to the sample shop."), ("caller", "Please tell me the fictional order status.")])
+
     def test_vapi_turns_timing_tools(self):
         ev = self.read("vapi-1.jsonl")
         self.assertEqual(ev[0]["end_reason"], "assistant-ended-call")

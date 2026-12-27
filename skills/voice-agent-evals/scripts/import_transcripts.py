@@ -199,8 +199,14 @@ def parse_twilio(o):
     roles = {1: "agent", 2: "caller"}
     if participants:
         role_names = {"agent": "agent", "customer": "caller"}
-        roles = {p["channel_participant"]: role_names.get(str(p.get("role", "")).strip().lower())
-                 for p in participants if isinstance(p, dict) and type(p.get("channel_participant")) is int}
+        listed = {p["channel_participant"]: role_names.get(str(p.get("role", "")).strip().lower())
+                  for p in participants if isinstance(p, dict) and type(p.get("channel_participant")) is int}
+        # A channel missing from participants takes the role nobody listed, else the classic default.
+        for ch in (1, 2):
+            if ch not in listed:
+                left = {"agent", "caller"} - set(listed.values())
+                listed[ch] = left.pop() if len(left) == 1 else roles[ch]
+        roles = listed
     rows = [row for row in o["sentences"] if isinstance(row, dict)]
     # Twilio documents offsets but not their unit; per #2, assume seconds only.
     # Never guess milliseconds or fabricate timestamps.
