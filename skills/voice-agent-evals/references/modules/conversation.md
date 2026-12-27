@@ -19,3 +19,9 @@ If `evals/replay_scenarios.json` exists (from `make_replay.py`), run those scena
 the caller following its `script`. Report them separately from synthetic scenarios: "N of M
 real calls replayed with the same or better outcome". A changed outcome is a regression only
 when it's worse; the original call may have been the failure the new prompt fixes.
+
+For Twilio Conversation Intelligence (classic), save the Sentences list response as JSON (all
+pages combined into one `sentences` array), optionally adding the Transcript resource as a
+top-level `transcript` object. Explicit `channel.participants` roles override the classic
+channel 1 Agent / channel 2 Customer defaults. Verify the channel mapping for your recording;
+unknown roles are skipped. The newer Batch Transcription API is not supported by this importer.

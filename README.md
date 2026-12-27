@@ -176,7 +176,7 @@ python3 $S/make_replay.py evals/real_transcripts --out evals/replay_scenarios.js
 python3 $S/build_report.py --evals evals --title "v5" --html
 ```
 
-- **Import** reads Vapi call objects and end-of-call reports, Retell calls (with word timings and tool calls), LiveKit session history, OpenAI-style message lists (Pipecat context dumps), generic JSON and `Agent: / Caller:` text. Platform post-call data (Retell `call_analysis`, Vapi `analysis`) becomes records for the post-call check.
+- **Import** reads Vapi call objects and end-of-call reports, Retell calls (with word timings and tool calls), Twilio Conversation Intelligence (classic) Sentences JSON, LiveKit session history, OpenAI-style message lists (Pipecat context dumps), generic JSON and `Agent: / Caller:` text. Platform post-call data (Retell `call_analysis`, Vapi `analysis`) becomes records for the post-call check.
 - **Timing from call logs**: reply gaps from the platform's timestamps, split into plain replies and replies that waited on a tool, so dead air after a slow tool is reported on its own. Add per-turn `{"type": "timing", "stt_ms", "llm_ttfb_ms", "tts_ttfb_ms", "tool_ms"}` lines to see which stage is slowest.
 - **Replay**: each real caller's lines become a scenario, replayed against the new prompt (adaptive or strict), checking the agent still reaches the same outcome.
 - **Outcome coverage**: the report lists end reasons the prompt defines that no simulated or real call reached.
@@ -236,7 +236,7 @@ python3 $S/build_report.py --evals evals --title "Fee reminder v4" --baseline ol
 | `check_platform.py` | Vapi, Retell, ElevenLabs config exports |
 | `score_stt.py` | transcription accuracy from checked transcripts |
 | `check_tools.py` | prompt ↔ tools ↔ post-call schema consistency |
-| `import_transcripts.py` | real call exports (Vapi, Retell, LiveKit, OpenAI messages, JSON, text) → transcripts + records |
+| `import_transcripts.py` | real call exports (Vapi, Retell, Twilio classic, LiveKit, OpenAI messages, JSON, text) → transcripts + records |
 | `make_replay.py` | real calls → replay scenarios for regression runs |
 | `analyze_timing.py` | reply gaps from call timestamps (plain vs tool), per-stage timing, dead air during tools |
 | `html_report.py` | self-contained HTML report |

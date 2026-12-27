@@ -15,3 +15,8 @@ the platform's timestamps and splits them into plain replies and replies that wa
 Judge them separately: a slow plain reply points at VAD/STT/LLM/TTS; a slow tool reply points at
 the tool and at whether the agent says something while it runs. With per-turn timing lines it
 names the slowest stage. Timestamps from platforms are approximate: confirm with recordings.
+
+For Twilio classic imports, numeric offsets (or numeric strings) are interpreted as seconds,
+an assumption because the API documentation does not specify the unit. Null/missing offsets
+remain absent, and any offset over six hours causes all timing for that call to be omitted
+with a warning. Verify against recordings before relying on the measured latency.

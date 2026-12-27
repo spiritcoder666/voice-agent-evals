@@ -9,6 +9,7 @@ Detects the format of each file and writes one evals-format JSONL per call:
 Supported inputs (auto-detected; a file may hold one call or a list of calls):
   vapi       call object or end-of-call-report (artifact.messages / messages, secondsFromStart, endedReason)
   retell     call object (transcript_with_tool_calls or transcript_object with word timings, disconnection_reason)
+  twilio     classic Intelligence Sentences response, optionally with transcript participant metadata
   livekit    session history ({"items": [{"type": "message", "role", "content": [...]}, function_call, ...]})
   openai     chat messages ([{"role", "content", "tool_calls"}]): Pipecat context dumps, Vapi messagesOpenAIFormatted
   generic    [{"role"|"speaker", "text"|"content"|"message"}] or {"turns"|"messages"|"transcript": [...]}
@@ -23,6 +24,7 @@ Usage:
 """
 import argparse
 import json
+import math
 import re
 import sys
 from pathlib import Path
@@ -90,6 +92,18 @@ def is_vapi(o):
 
 def is_retell(o):
     return isinstance(o, dict) and ("transcript_object" in o or "transcript_with_tool_calls" in o)
+
+
+def is_twilio(o):
+    if not isinstance(o, dict) or not isinstance(o.get("sentences"), list):
+        return False
+    if o["sentences"]:
+        return any(isinstance(row, dict) and {"media_channel", "sentence_index", "transcript"} <= row.keys()
+                   for row in o["sentences"])
+    metadata = o.get("transcript")
+    return (isinstance(metadata, dict) and
+            re.fullmatch(r"GT[0-9a-fA-F]{32}", str(metadata.get("sid", ""))) is not None) or (
+            isinstance(o.get("meta"), dict) and o["meta"].get("key") == "sentences")
 
 
 def is_livekit(o):
@@ -164,6 +178,49 @@ def parse_retell(o):
         if o.get("disconnection_reason"):
             record.setdefault("disconnection_reason", o["disconnection_reason"])
     return ev, o.get("disconnection_reason"), record
+
+
+def parse_twilio(o):
+    # Classic API only; the newer Batch Transcription API has a different schema.
+    # https://www.twilio.com/docs/conversation-intelligence-classic/api/transcript-sentence-subresource
+    # https://www.twilio.com/docs/conversation-intelligence-classic/api/transcript-resource
+    def offset(value):
+        if value is None or isinstance(value, bool):
+            return None
+        try:
+            value = float(value)
+        except (ValueError, TypeError, OverflowError):
+            return None
+        return value if math.isfinite(value) and value >= 0 else None
+
+    metadata = o.get("transcript")
+    channel = metadata.get("channel") if isinstance(metadata, dict) else None
+    participants = channel.get("participants") if isinstance(channel, dict) else None
+    roles = {1: "agent", 2: "caller"}
+    if participants:
+        role_names = {"agent": "agent", "customer": "caller"}
+        roles = {p["channel_participant"]: role_names.get(str(p.get("role", "")).strip().lower())
+                 for p in participants if isinstance(p, dict) and type(p.get("channel_participant")) is int}
+    rows = [row for row in o["sentences"] if isinstance(row, dict)]
+    # Twilio documents offsets but not their unit; per #2, assume seconds only.
+    # Never guess milliseconds or fabricate timestamps.
+    timings = [(offset(row.get("start_time")), offset(row.get("end_time"))) for row in rows]
+    drop_timing = any(t is not None and t > 6 * 60 * 60 for pair in timings for t in pair)
+    if drop_timing:
+        print("  Twilio: offset exceeds six hours; dropping timing for this call", file=sys.stderr)
+    ev = []
+    for row, (start, end) in sorted(zip(rows, timings),
+                                   key=lambda pair: pair[0].get("sentence_index")
+                                   if type(pair[0].get("sentence_index")) is int else float("inf")):
+        media_channel = row.get("media_channel")
+        role = roles.get(media_channel) if type(media_channel) is int else None
+        if role is None:
+            print("  Twilio: skipping sentence with unknown participant role", file=sys.stderr)
+            continue
+        txt = row.get("transcript")
+        if isinstance(txt, str) and txt.strip():
+            ev.append(turn(role, txt, None if drop_timing else start, None if drop_timing else end))
+    return ev, None, None
 
 
 def parse_livekit(o):
@@ -241,6 +298,8 @@ def parse_obj(o):
         return ("vapi",) + parse_vapi(o)
     if is_retell(o):
         return ("retell",) + parse_retell(o)
+    if is_twilio(o):
+        return ("twilio",) + parse_twilio(o)
     if is_livekit(o):
         return ("livekit",) + parse_livekit(o)
     if is_openai(o):
@@ -274,7 +333,7 @@ def parse_file(path):
     else:
         data = json.loads(text)
         multi = isinstance(data, list) and data and all(isinstance(x, dict) for x in data) and \
-            any(is_vapi(x) or is_retell(x) or is_livekit(x) for x in data)
+            any(is_vapi(x) or is_retell(x) or is_livekit(x) or is_twilio(x) for x in data)
         objs = data if multi else [data]
         if isinstance(data, dict) and isinstance(data.get("calls"), list):
             objs = data["calls"]
@@ -284,6 +343,9 @@ def parse_file(path):
         cid = call_id(o.get("message", o) if isinstance(o, dict) and isinstance(o.get("message"), dict) else o, fallback)
         if isinstance(o, dict) and isinstance(o.get("message"), dict) and isinstance(o["message"].get("call"), dict):
             cid = call_id(o["message"]["call"], cid)
+        if src == "twilio":
+            metadata = o.get("transcript")
+            cid = str(metadata.get("sid") or fallback) if isinstance(metadata, dict) else fallback
         calls.append({"call_id": cid, "source": src, "events": ev, "end_reason": end, "record": rec})
     return calls
 

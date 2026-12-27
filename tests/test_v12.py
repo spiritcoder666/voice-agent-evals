@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """Tests for real-call import, replay, timing, outcome coverage and the HTML report."""
+import io
 import json
 import subprocess
 import sys
 import tempfile
 import types
 import unittest
+from unittest import mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -50,6 +52,17 @@ OPENAI = [{"role": "system", "content": "prompt"}, {"role": "assistant", "conten
           {"role": "tool", "tool_call_id": "c1", "content": "{\"ok\": true}"}]
 
 
+TWILIO = {
+    "transcript": {"sid": "GT" + "0" * 32, "channel": {"participants": [
+        {"channel_participant": 1, "role": "customer"},
+        {"channel_participant": 2, "role": "AGENT"}]}},
+    "sentences": [
+        {"media_channel": 1, "sentence_index": 1, "start_time": 3.6, "end_time": None,
+         "transcript": "Please tell me the fictional order status."},
+        {"media_channel": 2, "sentence_index": 0, "start_time": "0.48", "end_time": "2.9",
+         "transcript": "Welcome to the sample shop."}]}
+
+
 def run(*args, check=True):
     p = subprocess.run([sys.executable, *map(str, args)], capture_output=True, encoding="utf-8")
     if check and p.returncode:
@@ -77,6 +90,79 @@ class TestImport(unittest.TestCase):
     def test_all_formats_detected(self):
         srcs = {self.read(f.name)[0]["source"] for f in self.out.glob("*.jsonl")}
         self.assertEqual(srcs, {"vapi", "retell", "livekit", "openai", "text"})
+
+    def test_twilio_import(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp) / "sample.json"
+            p.write_text(json.dumps(TWILIO), encoding="utf-8")
+            out = Path(tmp) / "out"
+            run(S / "import_transcripts.py", p, "--out", out)
+            events = [json.loads(line) for line in
+                      (out / (TWILIO["transcript"]["sid"] + ".jsonl")).read_text(encoding="utf-8").splitlines()]
+            self.assertEqual(events[0]["source"], "twilio")
+            self.assertEqual(events[0]["call_id"], TWILIO["transcript"]["sid"])
+            self.assertEqual(events[1:], [
+                {"type": "turn", "role": "agent", "text": "Welcome to the sample shop.", "t": 0.48, "t_end": 2.9},
+                {"type": "turn", "role": "caller", "text": "Please tell me the fictional order status.", "t": 3.6}])
+
+    def test_twilio_bare_and_multiple_calls(self):
+        bare = {"sentences": TWILIO["sentences"], "meta": {"key": "sentences"}}
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp) / "sample.json"
+            p.write_text(json.dumps(bare), encoding="utf-8")
+            call = it.parse_file(p)[0]
+            self.assertEqual(call["call_id"], "sample")
+            self.assertEqual(call["source"], "twilio")
+            self.assertEqual([e["role"] for e in call["events"]], ["caller", "agent"])
+            p.write_text(json.dumps([TWILIO, bare]), encoding="utf-8")
+            self.assertEqual([c["call_id"] for c in it.parse_file(p)],
+                             [TWILIO["transcript"]["sid"], "sample-2"])
+
+    def test_twilio_empty_calls(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp) / "empty.json"
+            obj = {"transcript": TWILIO["transcript"], "sentences": []}
+            p.write_text(json.dumps(obj), encoding="utf-8")
+            call = it.parse_file(p)[0]
+            self.assertEqual((call["source"], call["call_id"], call["events"]),
+                             ("twilio", TWILIO["transcript"]["sid"], []))
+            out = Path(tmp) / "out"
+            run(S / "import_transcripts.py", p, "--out", out)
+            self.assertEqual(list(out.glob("*.jsonl")), [])
+        self.assertTrue(it.is_twilio({"sentences": [], "meta": {"key": "sentences"}}))
+        self.assertFalse(it.is_twilio({"sentences": [], "transcript": {"sid": "generic"}}))
+
+    def test_twilio_implausible_offsets(self):
+        obj = json.loads(json.dumps(TWILIO))
+        obj["sentences"][0]["end_time"] = "21600.1"
+        with mock.patch("sys.stderr", new_callable=io.StringIO) as warning:
+            source, events, _, _ = it.parse_obj(obj)
+        self.assertEqual(source, "twilio")
+        self.assertEqual(len(events), 2)
+        self.assertTrue(all("t" not in e and "t_end" not in e for e in events))
+        self.assertIn("timing", warning.getvalue())
+
+    def test_twilio_offset_boundary_and_invalid_values(self):
+        obj = json.loads(json.dumps(TWILIO))
+        obj["sentences"][0].update(start_time="NaN", end_time=21600)
+        obj["sentences"][1].update(start_time=None, end_time=-1)
+        _, events, _, _ = it.parse_obj(obj)
+        self.assertNotIn("t", events[0])
+        self.assertNotIn("t_end", events[0])
+        self.assertNotIn("t", events[1])
+        self.assertEqual(events[1]["t_end"], 21600)
+
+    def test_twilio_unknown_roles_and_generic_detection(self):
+        obj = json.loads(json.dumps(TWILIO))
+        obj["transcript"]["channel"]["participants"][0]["role"] = "Observer"
+        with mock.patch("sys.stderr", new_callable=io.StringIO) as warning:
+            source, events, _, _ = it.parse_obj(obj)
+        self.assertEqual(source, "twilio")
+        self.assertEqual([e["role"] for e in events], ["agent"])
+        self.assertIn("role", warning.getvalue())
+        self.assertFalse(it.is_twilio({"sentences": [{"role": "agent", "text": "Hi"}]}))
+        self.assertFalse(it.is_twilio({"sentences": [{"audioChannelIndex": 1, "sentenceIndex": 0,
+                                                    "startTimeSeconds": 0, "text": "Hi"}]}))
 
     def test_vapi_turns_timing_tools(self):
         ev = self.read("vapi-1.jsonl")
